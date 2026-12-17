@@ -26,7 +26,7 @@ function theme() {
   const bg = set.light ? '#ffffff' : '#101a24', text = set.light ? '#17232e' : '#dbe4ec';
   const line = { color: set.light ? '#e3e9ee' : '#1b2937', visible: set.gridlines };
   return { layout: { background: { color: bg }, textColor: text }, grid: { vertLines: line, horzLines: line },
-    timeScale: { timeVisible: true }, rightPriceScale: { mode: set.log ? 1 : 0 } };
+    timeScale: { timeVisible: true }, rightPriceScale: { mode: set.log ? 1 : 0, minimumWidth: 80 } };
 }
 
 function indicators(c) {
@@ -60,7 +60,7 @@ function toX(c, t) {
 }
 
 function paint(c) {
-  const { width, height } = c.el.getBoundingClientRect();
+  const width = c.el.clientWidth, height = c.el.clientHeight;
   if (c.canvas.width !== width || c.canvas.height !== height) Object.assign(c.canvas, { width, height });
   const g = c.canvas.getContext('2d');
   g.clearRect(0, 0, width, height);
@@ -138,7 +138,7 @@ function build() {
   cells.forEach((c) => { c.request++; c.socket?.close(); c.chart.remove(); });
   $('grid').replaceChildren();
   const n = +set.layout;
-  $('grid').style.gridTemplate = `repeat(${n === 4 ? 2 : 1}, 1fr) / repeat(${n === 1 ? 1 : 2}, 1fr)`;
+  $('grid').style.gridTemplate = `repeat(${n === 4 ? 2 : 1}, minmax(0, 1fr)) / repeat(${n === 1 ? 1 : 2}, minmax(0, 1fr))`;
   cells = views.slice(0, n).map(([symbol, interval], index) => {
     const el = document.createElement('div');
     el.className = 'cell';
