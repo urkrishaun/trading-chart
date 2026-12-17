@@ -30,17 +30,17 @@ function theme() {
 }
 
 function indicators(c) {
-  c.extra.forEach((s) => c.chart.removeSeries(s));
+  c.extra.forEach(([s]) => c.chart.removeSeries(s));
   c.extra = [];
-  const add = (type, data, opts, pane = 0) => {
+  const add = (type, calc, opts, pane = 0) => {
     const s = c.chart.addSeries(type, { priceLineVisible: false, lastValueVisible: false, ...opts }, pane);
-    s.setData(data); c.extra.push(s); return s;
+    s.setData(calc(c.data)); c.extra.push([s, calc]); return s;
   };
-  if (set.sma) add(LineSeries, sma(c.data, 20), { color: '#f2b134', lineWidth: 1 });
-  if (set.ema) add(LineSeries, ema(c.data, 50), { color: '#7aa2ff', lineWidth: 1 });
-  if (set.vol) add(HistogramSeries, c.data.map((x) => ({ time: x.time, value: x.volume, color: (x.close >= x.open ? set.up : set.down) + '66' })), { priceScaleId: 'vol' })
+  if (set.sma) add(LineSeries, (d) => sma(d, 20), { color: '#f2b134', lineWidth: 1 });
+  if (set.ema) add(LineSeries, (d) => ema(d, 50), { color: '#7aa2ff', lineWidth: 1 });
+  if (set.vol) add(HistogramSeries, (d) => d.map((x) => ({ time: x.time, value: x.volume, color: (x.close >= x.open ? set.up : set.down) + '66' })), { priceScaleId: 'vol' })
     .priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-  if (set.rsi) add(LineSeries, rsi(c.data), { color: '#b58cf0', lineWidth: 1 }, 1);
+  if (set.rsi) add(LineSeries, rsi, { color: '#b58cf0', lineWidth: 1 }, 1);
 }
 
 function style(c) {
@@ -119,7 +119,8 @@ async function load(c) {
       if (id !== c.request) return;
       const { k } = JSON.parse(e.data), bar = candle(k.t, k.o, k.h, k.l, k.c, k.v);
       if (c.data.at(-1).time === bar.time) c.data[c.data.length - 1] = bar; else c.data.push(bar);
-      c.series.update(bar); indicators(c);
+      c.series.update(bar);
+      c.extra.forEach(([s, calc]) => s.setData(calc(c.data)));
     };
     c.socket.onclose = () => { if (id === c.request) c.label.textContent = `${s} ${i}: disconnected, refresh`; };
   } catch {
