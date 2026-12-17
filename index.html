@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trading Chart</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #101a24; color: #dbe4ec; font-family: system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { display: flex; gap: 8px; padding: 10px; align-items: center; flex-wrap: wrap; }
+    select { background: #1b2937; color: inherit; border: 1px solid #34485b; padding: 6px 10px; border-radius: 4px; }
+    #chart { flex: 1; min-height: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <select id="symbol" aria-label="Symbol">
+      <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
+    </select>
+    <select id="interval" aria-label="Timeframe">
+      <option>1m</option><option>15m</option><option selected>1h</option><option>1d</option>
+    </select>
+    <span id="status" role="status"></span>
+  </header>
+  <div id="chart"></div>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
