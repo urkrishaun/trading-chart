@@ -1,28 +1,60 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trading Chart</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #101a24; color: #dbe4ec; font-family: system-ui, sans-serif; }
-    body { display: flex; flex-direction: column; }
-    header { display: flex; gap: 8px; padding: 10px; align-items: center; flex-wrap: wrap; }
-    select { background: #1b2937; color: inherit; border: 1px solid #34485b; padding: 6px 10px; border-radius: 4px; }
-    #chart { flex: 1; min-height: 0; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Chart</title>
+<style>
+:root{--bg:#101a24;--panel:#1b2937;--text:#dbe4ec;--line:#34485b}
+:root.light{--bg:#fff;--panel:#eef2f5;--text:#17232e;--line:#c5d0da}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+header,nav{display:flex;gap:6px;padding:6px;flex-wrap:wrap;align-items:center}
+select,button,summary{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer;font:inherit}
+button[aria-pressed=true]{background:#2f7ec2;color:#fff}
+details{position:relative}
+details div{position:absolute;z-index:9;background:var(--panel);border:1px solid var(--line);padding:10px;display:grid;gap:8px;white-space:nowrap}
+main{flex:1;display:flex;min-height:0}
+nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;overflow:auto}
+#grid{flex:1;display:grid;gap:3px;min-width:0;background:var(--line)}
+.cell{position:relative;min:0;min-width:0;min-height:0;background:var(--bg);border:2px solid var(--bg)}
+.cell.active{border-color:#2f7ec2}
+.chart{position:absolute;inset:0}
+canvas.draw{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
+.name{position:absolute;left:8px;top:6px;z-index:4;pointer-events:none}
+</style>
 </head>
 <body>
-  <header>
-    <select id="symbol" aria-label="Symbol">
-      <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
-    </select>
-    <select id="interval" aria-label="Timeframe">
-      <option>1m</option><option>15m</option><option selected>1h</option><option>1d</option>
-    </select>
-    <span id="status" role="status"></span>
-  </header>
-  <div id="chart"></div>
-  <script type="module" src="/main.js"></script>
+<header>
+<select id="symbol" aria-label="Symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></select>
+<select id="interval" aria-label="Timeframe"><option>1m</option><option>5m</option><option>15m</option><option>1h</option><option>4h</option><option>1d</option></select>
+<details><summary>Indicators</summary><div>
+<label><input type="checkbox" id="sma"> SMA 20</label>
+<label><input type="checkbox" id="ema"> EMA 50</label>
+<label><input type="checkbox" id="vol"> Volume</label>
+<label><input type="checkbox" id="rsi"> RSI 14</label>
+</div></details>
+<details><summary>Settings</summary><div>
+<label><input type="checkbox" id="light"> Light theme</label>
+<label><input type="checkbox" id="gridlines"> Grid lines</label>
+<label><input type="checkbox" id="log"> Log scale</label>
+<label>Up candle <input type="color" id="up"></label>
+<label>Down candle <input type="color" id="down"></label>
+</div></details>
+<select id="layout" aria-label="Layout"><option value="1">1 chart</option><option value="2">2 charts</option><option value="4">4 charts</option></select>
+</header>
+<main>
+<nav aria-label="Drawing tools">
+<button data-tool="" aria-pressed="true">Cursor</button>
+<button data-tool="trend">Trend</button>
+<button data-tool="hline">H-line</button>
+<button data-tool="rect">Box</button>
+<button data-tool="fib">Fib</button>
+<button id="undo">Undo</button>
+<button id="clear">Clear</button>
+</nav>
+<div id="grid"></div>
+</main>
+<script type="module" src="/main.js"></script>
 </body>
 </html>

@@ -1,47 +1,185 @@
-import { createChart, CandlestickSeries } from 'lightweight-charts';
+import { createChart, CandlestickSeries, LineSeries, HistogramSeries } from 'lightweight-charts';
 
-const chart = createChart(document.getElementById('chart'), {
-  autoSize: true,
-  layout: { background: { color: '#101a24' }, textColor: '#dbe4ec' },
-  grid: { vertLines: { color: '#1b2937' }, horzLines: { color: '#1b2937' } },
-  timeScale: { timeVisible: true },
-});
-const series = chart.addSeries(CandlestickSeries);
-const symbol = document.getElementById('symbol');
-const interval = document.getElementById('interval');
-const status = document.getElementById('status');
-let socket;
-let request = 0;
+const $ = (id) => document.getElementById(id);
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-const candle = (time, o, h, l, c) => ({ time: time / 1000, open: +o, high: +h, low: +l, close: +c });
+const set = { sma: false, ema: false, vol: true, rsi: false, light: false, gridlines: true, log: false,
+  up: '#26a69a', down: '#ef5350', layout: '1', ...read('settings', {}) };
+const drawings = read('drawings', {});
+const views = read('views', [['BTCUSDT','1h'],['ETHUSDT','1h'],['SOLUSDT','15m'],['BNBUSDT','1d']]);
+let cells = [], active, tool = '';
 
-async function load() {
-  const id = ++request;
-  socket?.close();
-  series.setData([]);
-  status.textContent = 'Loading…';
-  const s = symbol.value, i = interval.value;
+const sma = (d, n) => d.slice(n - 1).map((c, i) => ({ time: c.time, value: d.slice(i, i + n).reduce((s, x) => s + x.close, 0) / n }));
+const ema = (d, n) => { let v = d[0]?.close; return d.map((c) => ({ time: c.time, value: (v += (c.close - v) * 2 / (n + 1)) })); };
+const rsi = (d, n = 14) => {
+  let up = 0, down = 0;
+  return d.slice(1).map((c, i) => {
+    const change = c.close - d[i].close, k = Math.min(i + 1, n);
+    up += (Math.max(change, 0) - up) / k;
+    down += (Math.max(-change, 0) - down) / k;
+    return { time: c.time, value: up + down ? 100 * up / (up + down) : 50 };
+  }).slice(n - 1);
+};
+
+function theme() {
+  const bg = set.light ? '#ffffff' : '#101a24', text = set.light ? '#17232e' : '#dbe4ec';
+  const line = { color: set.light ? '#e3e9ee' : '#1b2937', visible: set.gridlines };
+  return { layout: { background: { color: bg }, textColor: text }, grid: { vertLines: line, horzLines: line },
+    timeScale: { timeVisible: true }, rightPriceScale: { mode: set.log ? 1 : 0 } };
+}
+
+function indicators(c) {
+  c.extra.forEach((s) => c.chart.removeSeries(s));
+  c.extra = [];
+  const add = (type, data, opts, pane = 0) => {
+    const s = c.chart.addSeries(type, { priceLineVisible: false, lastValueVisible: false, ...opts }, pane);
+    s.setData(data); c.extra.push(s); return s;
+  };
+  if (set.sma) add(LineSeries, sma(c.data, 20), { color: '#f2b134', lineWidth: 1 });
+  if (set.ema) add(LineSeries, ema(c.data, 50), { color: '#7aa2ff', lineWidth: 1 });
+  if (set.vol) add(HistogramSeries, c.data.map((x) => ({ time: x.time, value: x.volume, color: (x.close >= x.open ? set.up : set.down) + '66' })), { priceScaleId: 'vol' })
+    .priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  if (set.rsi) add(LineSeries, rsi(c.data), { color: '#b58cf0', lineWidth: 1 }, 1);
+}
+
+function style(c) {
+  c.chart.applyOptions(theme());
+  c.series.applyOptions({ upColor: set.up, downColor: set.down, wickUpColor: set.up, wickDownColor: set.down, borderVisible: false });
+  indicators(c);
+}
+
+// Drawings are stored as time and price so they stay put when you scroll or change timeframe.
+const step = (d) => d[1].time - d[0].time;
+const toTime = (d, i) => d[0].time + i * step(d) + (d[i] ? d[i].time - d[0].time - i * step(d) : 0);
+function toX(c, t) {
+  const d = c.data;
+  let i = d.findIndex((x) => x.time > t) - 1;
+  if (i < 0) i = t < d[0].time ? (t - d[0].time) / step(d) : d.length - 1 + (t - d.at(-1).time) / step(d);
+  return c.chart.timeScale().logicalToCoordinate(Math.round(i));
+}
+
+function paint(c) {
+  const { width, height } = c.el.getBoundingClientRect();
+  if (c.canvas.width !== width || c.canvas.height !== height) Object.assign(c.canvas, { width, height });
+  const g = c.canvas.getContext('2d');
+  g.clearRect(0, 0, width, height);
+  if (c.data.length < 2) return;
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, c.chart.timeScale().width(), c.chart.panes()[0].getHeight());
+  g.clip();
+  g.strokeStyle = g.fillStyle = '#3d9be9';
+  const list = [...(drawings[c.symbol] || []), ...(c.start ? [{ type: 'dot', a: c.start }] : [])];
+  for (const { type, a, b = a } of list) {
+    const x1 = toX(c, a.t), x2 = toX(c, b.t), y1 = c.series.priceToCoordinate(a.p), y2 = c.series.priceToCoordinate(b.p);
+    g.beginPath();
+    if (type === 'dot') g.arc(x1, y1, 4, 0, 7);
+    if (type === 'hline') { g.moveTo(0, y1); g.lineTo(width, y1); }
+    if (type === 'trend') { g.moveTo(x1, y1); g.lineTo(x2, y2); }
+    if (type === 'rect') g.rect(x1, y1, x2 - x1, y2 - y1);
+    if (type === 'fib') for (const r of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+      const y = c.series.priceToCoordinate(b.p + (a.p - b.p) * r);
+      g.moveTo(x1, y); g.lineTo(x2, y); g.fillText(r, Math.max(x1, x2) + 4, y + 3);
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+
+function click(c, e) {
+  if (!tool || !e.point || e.paneIndex || c.data.length < 2) return;
+  const i = c.chart.timeScale().coordinateToLogical(e.point.x);
+  const p = c.series.coordinateToPrice(e.point.y);
+  if (i === null || p === null) return;
+  const point = { t: toTime(c.data, i), p };
+  if (tool !== 'hline' && !c.start) { c.start = point; return; }
+  (drawings[c.symbol] ||= []).push({ type: tool, a: c.start || point, b: point });
+  c.start = null;
+  write('drawings', drawings);
+}
+
+async function load(c) {
+  const id = ++c.request;
+  const [s, i] = [c.symbol, c.interval];
+  c.socket?.close();
+  c.data = []; c.start = null; c.series.setData([]); indicators(c);
+  c.label.textContent = `${s} ${i}: loading…`;
+  const candle = (t, o, h, l, cl, v) => ({ time: t / 1000, open: +o, high: +h, low: +l, close: +cl, volume: +v });
   try {
     const res = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${i}&limit=500`);
     if (!res.ok) throw new Error(res.status);
     const rows = await res.json();
-    if (id !== request) return; // a newer selection replaced this one
-    series.setData(rows.map(r => candle(r[0], r[1], r[2], r[3], r[4])));
-    chart.timeScale().fitContent();
-
-    socket = new WebSocket(`wss://data-stream.binance.vision/ws/${s.toLowerCase()}@kline_${i}`);
-    socket.onopen = () => (status.textContent = 'Live');
-    socket.onmessage = (e) => {
-      const { k } = JSON.parse(e.data);
-      series.update(candle(k.t, k.o, k.h, k.l, k.c));
+    if (id !== c.request) return;
+    c.data = rows.map((r) => candle(...r));
+    c.series.setData(c.data); indicators(c); c.chart.timeScale().fitContent();
+    c.label.textContent = `${s} ${i}`;
+    c.socket = new WebSocket(`wss://data-stream.binance.vision/ws/${s.toLowerCase()}@kline_${i}`);
+    c.socket.onmessage = (e) => {
+      if (id !== c.request) return;
+      const { k } = JSON.parse(e.data), bar = candle(k.t, k.o, k.h, k.l, k.c, k.v);
+      if (c.data.at(-1).time === bar.time) c.data[c.data.length - 1] = bar; else c.data.push(bar);
+      c.series.update(bar); indicators(c);
     };
-    socket.onclose = () => {
-      if (id === request) status.textContent = 'Disconnected. Refresh to reconnect.';
-    };
+    c.socket.onclose = () => { if (id === c.request) c.label.textContent = `${s} ${i}: disconnected, refresh`; };
   } catch {
-    if (id === request) status.textContent = 'Could not load data. Check your connection and refresh.';
+    if (id === c.request) c.label.textContent = `${s} ${i}: could not load, refresh`;
   }
 }
 
-symbol.onchange = interval.onchange = load;
-load();
+function select(c) {
+  active = c;
+  cells.forEach((x) => x.el.classList.toggle('active', x === c));
+  $('symbol').value = c.symbol; $('interval').value = c.interval;
+}
+
+function build() {
+  cells.forEach((c) => { c.request++; c.socket?.close(); c.chart.remove(); });
+  $('grid').replaceChildren();
+  const n = +set.layout;
+  $('grid').style.gridTemplate = `repeat(${n === 4 ? 2 : 1}, 1fr) / repeat(${n === 1 ? 1 : 2}, 1fr)`;
+  cells = views.slice(0, n).map(([symbol, interval], index) => {
+    const el = document.createElement('div');
+    el.className = 'cell';
+    el.innerHTML = '<div class="chart"></div><canvas class="draw"></canvas><span class="name"></span>';
+    $('grid').append(el);
+    const [host, canvas, label] = el.children;
+    const chart = createChart(host, { autoSize: true });
+    const c = { el: host, canvas, label, chart, symbol, interval, index, data: [], extra: [], request: 0, series: chart.addSeries(CandlestickSeries) };
+    c.el = host;
+    el.addEventListener('pointerdown', () => select(c), true);
+    chart.subscribeClick((e) => click(c, e));
+    style(c); load(c);
+    return Object.assign(c, { el: host });
+  });
+  cells.forEach((c) => (c.el = c.el.parentElement));
+  select(cells[0]);
+}
+
+for (const key of ['sma', 'ema', 'vol', 'rsi', 'light', 'gridlines', 'log', 'up', 'down', 'layout']) {
+  const input = $(key), box = input.type === 'checkbox';
+  input[box ? 'checked' : 'value'] = set[key];
+  input.onchange = () => {
+    set[key] = input[box ? 'checked' : 'value'];
+    write('settings', set);
+    document.documentElement.classList.toggle('light', set.light);
+    key === 'layout' ? build() : cells.forEach(style);
+  };
+}
+for (const key of ['symbol', 'interval']) $(key).onchange = () => {
+  active[key] = $(key).value;
+  views[active.index] = [active.symbol, active.interval];
+  write('views', views);
+  load(active);
+};
+document.querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => {
+  tool = b.dataset.tool;
+  cells.forEach((c) => (c.start = null));
+  document.querySelectorAll('[data-tool]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+}));
+$('undo').onclick = () => { drawings[active.symbol]?.pop(); write('drawings', drawings); };
+$('clear').onclick = () => { delete drawings[active.symbol]; write('drawings', drawings); };
+
+document.documentElement.classList.toggle('light', set.light);
+build();
+(function frame() { cells.forEach(paint); requestAnimationFrame(frame); })();
