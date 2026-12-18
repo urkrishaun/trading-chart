@@ -5,56 +5,99 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trading Chart</title>
 <style>
-:root{--bg:#101a24;--panel:#1b2937;--text:#dbe4ec;--line:#34485b}
-:root.light{--bg:#fff;--panel:#eef2f5;--text:#17232e;--line:#c5d0da}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}
-body{display:flex;flex-direction:column}
-header,nav{display:flex;gap:6px;padding:6px;flex-wrap:wrap;align-items:center}
-select,button,summary{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer;font:inherit}
-button[aria-pressed=true]{background:#2f7ec2;color:#fff}
+:root{--bg:#060a18;--card:#0b1124;--panel:#0f1730;--text:#e6ecf8;--mute:#7d8aa8;--line:#1a2342;--acc:#2f6bff;--up:#22c58b;--dn:#f0505f;--t:.18s ease}
+:root.light{--bg:#eef2f8;--card:#fff;--panel:#f3f6fb;--text:#14203a;--mute:#5d6b8a;--line:#d6deec}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px Inter,system-ui,sans-serif;transition:background .3s,color .3s}
+body{display:flex;flex-direction:column;gap:10px;padding:10px}
+.top,.bar,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:18px;margin-right:8px;background:linear-gradient(135deg,#4aa3ff,#6b4bff);-webkit-background-clip:text;color:transparent}
+.sp{flex:1}
+button,select,summary,input[type=text]{background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:999px;padding:8px 16px;cursor:pointer;font:inherit;transition:var(--t);outline:0}
+button:hover,select:hover,summary:hover{border-color:var(--acc);transform:translateY(-1px)}
+button:active{transform:scale(.96)}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{box-shadow:0 0 0 2px var(--acc)}
+button[aria-pressed=true],button.on{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 0 16px #2f6bff66}
+summary{list-style:none}summary::-webkit-details-marker{display:none}
 details{position:relative}
-details div{position:absolute;z-index:9;background:var(--panel);border:1px solid var(--line);padding:10px;display:grid;gap:8px;white-space:nowrap}
-main{flex:1;display:flex;min-height:0}
-nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;overflow:auto}
-#grid{flex:1;display:grid;gap:3px;min-width:0;background:var(--line)}
-.cell{position:relative;overflow:hidden;min-width:0;min-height:0;background:var(--bg);border:2px solid var(--bg)}
-.cell.active{border-color:#2f7ec2}
+details>div{position:absolute;z-index:20;top:44px;left:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px;white-space:nowrap;box-shadow:0 12px 40px #0008;animation:pop .18s ease}
+@keyframes pop{from{opacity:0;transform:translateY(-6px)}}
+#symbol{width:150px;border-radius:12px}
+.live{display:flex;gap:6px;align-items:center;padding:8px 14px;border-radius:999px;background:var(--panel);color:var(--mute)}
+.live i,footer i{width:8px;height:8px;border-radius:50%;background:var(--dn);transition:var(--t)}
+.live.on{color:var(--up)}.live.on i,footer i.on{background:var(--up);box-shadow:0 0 8px var(--up)}
+main{flex:1;display:flex;gap:10px;min-height:0}
+nav{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:auto}
+nav button{width:42px;height:42px;padding:0;border-radius:12px;font-size:18px}
+#grid{flex:1;display:grid;gap:10px;min-width:0}
+.cell{position:relative;overflow:hidden;min-width:0;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:16px;transition:border-color .25s,box-shadow .25s;animation:pop .35s ease}
+.cell.active{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 0 24px #2f6bff33}
 .chart{position:absolute;inset:0}
 canvas.draw{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3}
-.name{position:absolute;left:8px;top:6px;z-index:4;pointer-events:none}
+.name{position:absolute;left:14px;top:10px;z-index:4;pointer-events:none;font-weight:600;font-size:15px}
+.ohlc{position:absolute;left:14px;top:34px;z-index:4;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums}
+aside{width:270px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h3{margin:0 0 10px;font-size:14px}
+#wl{overflow:auto;flex:1}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:9px 8px;border-radius:10px;cursor:pointer;font-variant-numeric:tabular-nums;transition:background .15s}
+.row:hover,.row.sel{background:var(--panel)}
+.up{color:var(--up)}.dn{color:var(--dn)}
+@keyframes fu{from{background:#22c58b55}}@keyframes fd{from{background:#f0505f55}}
+.fu{animation:fu .7s}.fd{animation:fd .7s}
+#big{font-size:30px;font-weight:700;margin:6px 0;font-variant-numeric:tabular-nums}
+footer{padding:0 4px;color:var(--mute)}
+footer button{padding:6px 12px;border-radius:8px}
+@media(max-width:900px){aside{display:none}nav{flex-direction:row;position:fixed;bottom:48px;left:10px;z-index:10}nav button{width:36px;height:36px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header>
-<select id="symbol" aria-label="Symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></select>
-<select id="interval" aria-label="Timeframe"><option>1m</option><option>5m</option><option>15m</option><option>1h</option><option>4h</option><option>1d</option></select>
+<header class="top">
+<span class="brand">◆ Trade</span>
+<button aria-pressed="true">Charts</button>
 <details><summary>Indicators</summary><div>
-<label><input type="checkbox" id="sma"> SMA 20</label>
-<label><input type="checkbox" id="ema"> EMA 50</label>
-<label><input type="checkbox" id="vol"> Volume</label>
-<label><input type="checkbox" id="rsi"> RSI 14</label>
+<label><input type="checkbox" id="sma"> SMA 20</label><label><input type="checkbox" id="ema"> EMA 50</label>
+<label><input type="checkbox" id="vol"> Volume</label><label><input type="checkbox" id="rsi"> RSI 14</label>
 </div></details>
 <details><summary>Settings</summary><div>
-<label><input type="checkbox" id="light"> Light theme</label>
-<label><input type="checkbox" id="gridlines"> Grid lines</label>
+<label><input type="checkbox" id="light"> Light theme</label><label><input type="checkbox" id="gridlines"> Grid lines</label>
 <label><input type="checkbox" id="log"> Log scale</label>
-<label>Up candle <input type="color" id="up"></label>
-<label>Down candle <input type="color" id="down"></label>
+<label>Up candle <input type="color" id="up"></label><label>Down candle <input type="color" id="down"></label>
 </div></details>
-<select id="layout" aria-label="Layout"><option value="1">1 chart</option><option value="2">2 charts</option><option value="4">4 charts</option></select>
+<span class="sp"></span>
+<span class="live" id="live"><i></i>Live</span>
 </header>
+<div class="bar">
+<input type="text" id="symbol" list="syms" aria-label="Symbol" placeholder="Search symbol" autocomplete="off">
+<datalist id="syms"><option>BTCUSDT<option>ETHUSDT<option>SOLUSDT<option>BNBUSDT<option>XRPUSDT<option>DOGEUSDT<option>ADAUSDT<option>AVAXUSDT</datalist>
+<select id="interval" aria-label="Timeframe"><option>1m<option>5m<option>15m<option>1h<option>4h<option>1d</select>
+<select id="layout" aria-label="Layout"><option value="1">1 chart<option value="2">2 charts<option value="4">4 charts</select>
+<span class="sp"></span>
+<button id="shot" title="Screenshot">Snapshot</button>
+<button id="full" title="Fullscreen">Fullscreen</button>
+</div>
 <main>
 <nav aria-label="Drawing tools">
-<button data-tool="" aria-pressed="true">Cursor</button>
-<button data-tool="trend">Trend</button>
-<button data-tool="hline">H-line</button>
-<button data-tool="rect">Box</button>
-<button data-tool="fib">Fib</button>
-<button id="undo">Undo</button>
-<button id="clear">Clear</button>
+<button data-tool="" aria-pressed="true" title="Cursor" aria-label="Cursor">↖</button>
+<button data-tool="trend" title="Trend line" aria-label="Trend line">╱</button>
+<button data-tool="hline" title="Horizontal line" aria-label="Horizontal line">─</button>
+<button data-tool="rect" title="Box" aria-label="Box">▭</button>
+<button data-tool="fib" title="Fibonacci" aria-label="Fibonacci">≣</button>
+<button id="undo" title="Undo" aria-label="Undo">↶</button>
+<button id="clear" title="Clear drawings" aria-label="Clear drawings">⌫</button>
 </nav>
 <div id="grid"></div>
+<aside>
+<div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0"><h3>Watchlist</h3><div id="wl"></div></div>
+<div class="card"><h3 id="dname">Details</h3><div id="big">—</div><div id="dchg"></div></div>
+</aside>
 </main>
+<footer>
+<i id="dot"></i><span id="conn">Connecting</span><span class="sp"></span>
+<span id="ranges"><button data-r="86400">1D</button> <button data-r="604800">1W</button> <button data-r="2592000">1M</button> <button data-r="7776000">3M</button> <button data-r="15552000">6M</button> <button data-r="0">All</button></span>
+<span class="sp"></span>
+</footer>
 <script type="module" src="/main.js"></script>
 </body>
 </html>

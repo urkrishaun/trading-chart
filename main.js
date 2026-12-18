@@ -5,10 +5,10 @@ const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 const set = { sma: false, ema: false, vol: true, rsi: false, light: false, gridlines: true, log: false,
-  up: '#26a69a', down: '#ef5350', layout: '1', ...read('settings', {}) };
+  up: '#26a69a', down: '#ef5350', layout: '2', ...read('settings', {}) };
 const drawings = read('drawings', {});
 const views = read('views', [['BTCUSDT','1h'],['ETHUSDT','1h'],['SOLUSDT','15m'],['BNBUSDT','1d']]);
-let cells = [], active, tool = '';
+let cells = [], active, tool = '', ticker = [];
 
 const sma = (d, n) => d.slice(n - 1).map((c, i) => ({ time: c.time, value: d.slice(i, i + n).reduce((s, x) => s + x.close, 0) / n }));
 const ema = (d, n) => { let v = d[0]?.close; return d.map((c) => ({ time: c.time, value: (v += (c.close - v) * 2 / (n + 1)) })); };
@@ -23,8 +23,8 @@ const rsi = (d, n = 14) => {
 };
 
 function theme() {
-  const bg = set.light ? '#ffffff' : '#101a24', text = set.light ? '#17232e' : '#dbe4ec';
-  const line = { color: set.light ? '#e3e9ee' : '#1b2937', visible: set.gridlines };
+  const bg = set.light ? '#ffffff' : '#0b1124', text = set.light ? '#17232e' : '#dbe4ec';
+  const line = { color: set.light ? '#e8edf5' : '#141c38', visible: set.gridlines };
   return { layout: { background: { color: bg }, textColor: text }, grid: { vertLines: line, horzLines: line },
     timeScale: { timeVisible: true }, rightPriceScale: { mode: set.log ? 1 : 0, minimumWidth: 80 } };
 }
@@ -113,16 +113,17 @@ async function load(c) {
     if (id !== c.request) return;
     c.data = rows.map((r) => candle(...r));
     c.series.setData(c.data); indicators(c); c.chart.timeScale().fitContent();
-    c.label.textContent = `${s} ${i}`;
+    c.label.textContent = `${s} ${i}`; showOhlc(c);
     c.socket = new WebSocket(`wss://data-stream.binance.vision/ws/${s.toLowerCase()}@kline_${i}`);
     c.socket.onmessage = (e) => {
       if (id !== c.request) return;
       const { k } = JSON.parse(e.data), bar = candle(k.t, k.o, k.h, k.l, k.c, k.v);
       if (c.data.at(-1).time === bar.time) c.data[c.data.length - 1] = bar; else c.data.push(bar);
-      c.series.update(bar);
+      c.series.update(bar); if (!c.hover) showOhlc(c);
       c.extra.forEach(([s, calc]) => s.setData(calc(c.data)));
     };
-    c.socket.onclose = () => { if (id === c.request) c.label.textContent = `${s} ${i}: disconnected, refresh`; };
+    c.socket.onopen = () => setLive(true);
+    c.socket.onclose = () => { setLive(false); if (id === c.request) c.label.textContent = `${s} ${i}: disconnected, refresh`; };
   } catch {
     if (id === c.request) c.label.textContent = `${s} ${i}: could not load, refresh`;
   }
@@ -131,7 +132,7 @@ async function load(c) {
 function select(c) {
   active = c;
   cells.forEach((x) => x.el.classList.toggle('active', x === c));
-  $('symbol').value = c.symbol; $('interval').value = c.interval;
+  $('symbol').value = c.symbol; paintWatch(); $('interval').value = c.interval;
 }
 
 function build() {
@@ -142,14 +143,15 @@ function build() {
   cells = views.slice(0, n).map(([symbol, interval], index) => {
     const el = document.createElement('div');
     el.className = 'cell';
-    el.innerHTML = '<div class="chart"></div><canvas class="draw"></canvas><span class="name"></span>';
+    el.innerHTML = '<div class="chart"></div><canvas class="draw"></canvas><span class="name"></span><span class="ohlc"></span>';
     $('grid').append(el);
-    const [host, canvas, label] = el.children;
+    const [host, canvas, label, ohlc] = el.children;
     const chart = createChart(host, { autoSize: true });
-    const c = { el: host, canvas, label, chart, symbol, interval, index, data: [], extra: [], request: 0, series: chart.addSeries(CandlestickSeries) };
+    const c = { el: host, canvas, label, ohlc, chart, symbol, interval, index, data: [], extra: [], request: 0, series: chart.addSeries(CandlestickSeries) };
     c.el = host;
     el.addEventListener('pointerdown', () => select(c), true);
     chart.subscribeClick((e) => click(c, e));
+    chart.subscribeCrosshairMove((p) => { c.hover = !!p.time; showOhlc(c, p.seriesData?.get(c.series)); });
     style(c); load(c);
     return Object.assign(c, { el: host });
   });
@@ -168,7 +170,7 @@ for (const key of ['sma', 'ema', 'vol', 'rsi', 'light', 'gridlines', 'log', 'up'
   };
 }
 for (const key of ['symbol', 'interval']) $(key).onchange = () => {
-  active[key] = $(key).value;
+  active[key] = $(key).value.trim().toUpperCase();
   views[active.index] = [active.symbol, active.interval];
   write('views', views);
   load(active);
@@ -181,6 +183,56 @@ document.querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => {
 $('undo').onclick = () => { drawings[active.symbol]?.pop(); write('drawings', drawings); };
 $('clear').onclick = () => { delete drawings[active.symbol]; write('drawings', drawings); };
 
+
+function setLive(on) { $('live').classList.toggle('on', on); $('dot').classList.toggle('on', on); $('conn').textContent = on ? 'Connected' : 'Reconnecting…'; }
+function showOhlc(c, b = c.data.at(-1)) {
+  if (!b) { c.ohlc.textContent = ''; return; }
+  const k = b.close >= b.open ? 'up' : 'dn', f = (n) => (+n).toFixed(n >= 100 ? 2 : 5);
+  c.ohlc.innerHTML = `<span class="${k}">O ${f(b.open)} H ${f(b.high)} L ${f(b.low)} C ${f(b.close)}</span>`;
+}
+const watchList = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT'];
+const fmt = (n) => (+n).toFixed(n >= 100 ? 2 : n >= 1 ? 3 : 5);
+function paintWatch() {
+  const wl = $('wl');
+  for (const t of ticker) {
+    let row = wl.querySelector(`[data-s="${t.symbol}"]`);
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'row'; row.dataset.s = t.symbol; row.innerHTML = '<b></b><span></span><span></span>';
+      row.onclick = () => { $('symbol').value = t.symbol; $('symbol').onchange(); };
+      wl.append(row);
+    }
+    const [a, p, ch] = row.children, old = +p.dataset.v;
+    a.textContent = t.symbol; p.textContent = fmt(t.lastPrice); p.dataset.v = t.lastPrice;
+    ch.textContent = (+t.priceChangePercent >= 0 ? '+' : '') + (+t.priceChangePercent).toFixed(2) + '%';
+    ch.className = +t.priceChangePercent >= 0 ? 'up' : 'dn';
+    row.classList.toggle('sel', active && t.symbol === active.symbol);
+    if (old && old !== +t.lastPrice) { row.classList.remove('fu', 'fd'); void row.offsetWidth; row.classList.add(old < +t.lastPrice ? 'fu' : 'fd'); }
+  }
+  const d = ticker.find((t) => active && t.symbol === active.symbol);
+  if (d) {
+    $('dname').textContent = d.symbol; $('big').textContent = fmt(d.lastPrice);
+    $('dchg').className = +d.priceChangePercent >= 0 ? 'up' : 'dn';
+    $('dchg').textContent = `${(+d.priceChange >= 0 ? '+' : '') + fmt(d.priceChange)}  (${(+d.priceChangePercent).toFixed(2)}% 24h)`;
+  }
+}
+async function watch() {
+  try {
+    const list = [...new Set([...watchList, ...(active ? [active.symbol] : [])])];
+    const r = await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(list)));
+    if (r.ok) { ticker = await r.json(); paintWatch(); }
+  } catch {}
+}
+document.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => {
+  const c = active, sec = +b.dataset.r, last = c.data.at(-1)?.time;
+  try { sec && last ? c.chart.timeScale().setVisibleRange({ from: last - sec, to: last }) : c.chart.timeScale().fitContent(); }
+  catch { c.chart.timeScale().fitContent(); }
+}));
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+$('shot').onclick = () => active.chart.takeScreenshot().toBlob((b) => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${active.symbol}-${active.interval}.png`; a.click();
+});
+watch(); setInterval(watch, 5000);
 document.documentElement.classList.toggle('light', set.light);
 build();
 (function frame() { cells.forEach(paint); requestAnimationFrame(frame); })();
